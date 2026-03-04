@@ -9,6 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: sans-serif; display: flex; flex-direction: column; height: 100vh; background: #1a1a2e; color: #eee; }
 
+    /* Username screen */
     #username-screen {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       height: 100vh; gap: 12px;
@@ -24,14 +25,22 @@
     }
     #username-btn:hover { background: #6d28d9; }
 
+    /* Chat screen */
     #chat-screen { display: none; flex-direction: column; height: 100vh; }
 
     #header {
       padding: 12px 16px; background: #16213e; font-weight: bold;
-      font-size: 1rem; border-bottom: 1px solid #2a2a4a;
+      font-size: 1rem; border-bottom: 1px solid #2a2a4a; flex-shrink: 0;
     }
     #header span { color: #a78bfa; }
 
+    /* Main area: messages + sidebar */
+    #main {
+      display: flex; flex: 1; overflow: hidden;
+    }
+
+    /* Messages */
+    #messages-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
     #messages {
       flex: 1; overflow-y: auto; padding: 16px; list-style: none; display: flex;
       flex-direction: column; gap: 8px;
@@ -40,10 +49,46 @@
     #messages li .sender { font-size: 0.75rem; color: #a78bfa; margin-bottom: 2px; font-weight: bold; }
     #messages li.own { align-self: flex-end; background: #4c1d95; }
     #messages li.own .sender { color: #c4b5fd; }
+    #messages li .time {
+      font-size: 0.68rem; color: #6b7280; margin-top: 4px; text-align: right;
+    }
+    #messages li.own .time { color: #a78bfa; }
+    #messages li.system {
+      align-self: center; background: transparent; color: #6b7280;
+      font-size: 0.78rem; padding: 2px 8px; font-style: italic;
+    }
+    #messages li.divider {
+      align-self: stretch; display: flex; align-items: center; gap: 8px;
+      color: #4b5563; font-size: 0.72rem; font-style: italic;
+      background: transparent; padding: 4px 0; max-width: 100%;
+    }
+    #messages li.divider::before,
+    #messages li.divider::after {
+      content: ''; flex: 1; height: 1px; background: #2a2a4a;
+    }
 
+    /* Typing indicator */
+    #typing-bar {
+      min-height: 24px; padding: 0 16px; display: flex; align-items: center;
+      background: #16213e; color: #9ca3af; font-size: 0.8rem; font-style: italic;
+      gap: 6px;
+    }
+    .typing-dots { display: inline-flex; gap: 3px; align-items: center; }
+    .typing-dots span {
+      width: 5px; height: 5px; border-radius: 50%; background: #9ca3af;
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40%            { transform: translateY(-5px); }
+    }
+
+    /* Input form */
     #form {
       display: flex; padding: 12px; gap: 8px; background: #16213e;
-      border-top: 1px solid #2a2a4a;
+      border-top: 1px solid #2a2a4a; flex-shrink: 0;
     }
     #input {
       flex: 1; padding: 10px 14px; border-radius: 6px; border: none; font-size: 1rem;
@@ -54,9 +99,30 @@
       color: #fff; font-size: 1rem; cursor: pointer;
     }
     #form button:hover { background: #6d28d9; }
+
+    /* Online users sidebar */
+    #sidebar {
+      width: 180px; background: #16213e; border-left: 1px solid #2a2a4a;
+      display: flex; flex-direction: column; flex-shrink: 0;
+    }
+    #sidebar-header {
+      padding: 12px 14px; font-size: 0.75rem; font-weight: bold;
+      text-transform: uppercase; letter-spacing: 0.08em; color: #a78bfa;
+      border-bottom: 1px solid #2a2a4a;
+    }
+    #user-list { list-style: none; padding: 8px 0; overflow-y: auto; flex: 1; }
+    #user-list li {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 14px; font-size: 0.9rem; color: #d1d5db;
+    }
+    #user-list li .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #22c55e; flex-shrink: 0;
+    }
+    #user-list li.me { color: #a78bfa; font-weight: bold; }
   </style>
 </head>
 <body>
+
   <!-- Username screen -->
   <div id="username-screen">
     <h2>Join the Chat</h2>
@@ -67,20 +133,32 @@
   <!-- Chat screen -->
   <div id="chat-screen">
     <div id="header">Chat &mdash; <span id="display-name"></span></div>
-    <ul id="messages"></ul>
-    <form id="form" action="">
-      <input id="input" autocomplete="off" placeholder="Type a message…" />
-      <button>Send</button>
-    </form>
+
+    <div id="main">
+      <!-- Messages + input -->
+      <div id="messages-wrap">
+        <ul id="messages"></ul>
+        <div id="typing-bar"></div>
+        <form id="form" action="">
+          <input id="input" autocomplete="off" placeholder="Type a message…" />
+          <button>Send</button>
+        </form>
+      </div>
+
+      <!-- Online users sidebar -->
+      <div id="sidebar">
+        <div id="sidebar-header">Online — <span id="online-count">0</span></div>
+        <ul id="user-list"></ul>
+      </div>
+    </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io();
-
     let myUsername = '';
 
-    // Username join
+    // --- Username screen ---
     const usernameScreen = document.getElementById('username-screen');
     const chatScreen     = document.getElementById('chat-screen');
     const usernameInput  = document.getElementById('username-input');
@@ -101,20 +179,72 @@
     usernameBtn.addEventListener('click', joinChat);
     usernameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinChat(); });
 
-    // Chat
-    const form     = document.getElementById('form');
-    const input    = document.getElementById('input');
-    const messages = document.getElementById('messages');
+    // --- Chat ---
+    const form       = document.getElementById('form');
+    const input      = document.getElementById('input');
+    const messages   = document.getElementById('messages');
+    const typingBar  = document.getElementById('typing-bar');
+
+    // Typing state
+    const typingUsers = new Set();
+    let typingTimeout = null;
+    let isTyping = false;
+
+    function updateTypingBar() {
+      const names = Array.from(typingUsers);
+      if (names.length === 0) {
+        typingBar.innerHTML = '';
+        return;
+      }
+      const label = names.length === 1
+        ? `${names[0]} is typing`
+        : names.length === 2
+          ? `${names[0]} and ${names[1]} are typing`
+          : `${names[0]} and ${names.length - 1} others are typing`;
+      typingBar.innerHTML = `<span>${label}</span><span class="typing-dots"><span></span><span></span><span></span></span>`;
+    }
+
+    input.addEventListener('input', () => {
+      if (!myUsername) return;
+      if (!isTyping) {
+        isTyping = true;
+        socket.emit('typing');
+      }
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(() => {
+        isTyping = false;
+        socket.emit('stop typing');
+      }, 2000);
+    });
 
     form.addEventListener('submit', function(e) {
       e.preventDefault();
       if (input.value) {
         socket.emit('chat message', { username: myUsername, text: input.value });
         input.value = '';
+        // Clear typing state on send
+        clearTimeout(typingTimeout);
+        isTyping = false;
+        socket.emit('stop typing');
       }
     });
 
-    socket.on('chat message', function({ username, text }) {
+    // --- Typing indicators ---
+    socket.on('typing', (username) => {
+      typingUsers.add(username);
+      updateTypingBar();
+    });
+
+    socket.on('stop typing', (username) => {
+      typingUsers.delete(username);
+      updateTypingBar();
+    });
+
+    function formatTime(ts) {
+      return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderMessage({ username, text, timestamp }, scroll = true) {
       const item = document.createElement('li');
       if (username === myUsername) item.classList.add('own');
 
@@ -125,10 +255,67 @@
       const body = document.createElement('div');
       body.textContent = text;
 
+      const time = document.createElement('div');
+      time.className = 'time';
+      time.textContent = formatTime(timestamp || Date.now());
+
       item.appendChild(sender);
       item.appendChild(body);
+      item.appendChild(time);
+      messages.appendChild(item);
+      if (scroll) messages.scrollTop = messages.scrollHeight;
+    }
+
+    // --- Message history ---
+    socket.on('message history', function(history) {
+      if (!history.length) return;
+      // Divider
+      const divider = document.createElement('li');
+      divider.className = 'divider';
+      divider.textContent = `${history.length} previous message${history.length > 1 ? 's' : ''}`;
+      messages.appendChild(divider);
+      // Render each historical message without scrolling, then scroll once
+      history.forEach(msg => renderMessage(msg, false));
+      messages.scrollTop = messages.scrollHeight;
+    });
+
+    socket.on('chat message', function({ username, text, timestamp }) {
+      // Clear that user's typing indicator when their message arrives
+      typingUsers.delete(username);
+      updateTypingBar();
+      renderMessage({ username, text, timestamp });
+    });
+
+    // --- System messages (join/leave) ---
+    socket.on('system message', function(text) {
+      const item = document.createElement('li');
+      item.className = 'system';
+      item.textContent = text;
       messages.appendChild(item);
       messages.scrollTop = messages.scrollHeight;
+    });
+
+    // --- Online user list ---
+    const userList    = document.getElementById('user-list');
+    const onlineCount = document.getElementById('online-count');
+
+    socket.on('user list', function(users) {
+      onlineCount.textContent = users.length;
+      userList.innerHTML = '';
+      users.forEach(username => {
+        const li = document.createElement('li');
+        if (username === myUsername) li.classList.add('me');
+
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+
+        const name = document.createElement('span');
+        name.textContent = username === myUsername ? `${username} (you)` : username;
+
+        li.appendChild(dot);
+        li.appendChild(name);
+        userList.appendChild(li);
+      });
     });
   </script>
 </body>

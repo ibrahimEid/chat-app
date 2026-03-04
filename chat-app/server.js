@@ -23,11 +23,16 @@ app.use(session({
 app.use(passport.initialize());
 app.use(passport.session());
 
-// Connect to MongoDB
-mongoose.connect('mongodb://localhost/chat-app');
+// Connect to MongoDB (use MONGO_URL env var in Docker, fallback for local dev)
+mongoose.connect(process.env.MONGO_URL || 'mongodb://localhost/chat-app');
 const User = mongoose.model('User', new mongoose.Schema({
   username: String,
   password: String
+}));
+const Message = mongoose.model('Message', new mongoose.Schema({
+  username:  { type: String, required: true },
+  text:      { type: String, required: true },
+  timestamp: { type: Number, default: Date.now }
 }));
 
 
@@ -57,23 +62,64 @@ passport.deserializeUser((id, done) => {
 });
 
 
+// Track online users: socket.id -> username
+const onlineUsers = new Map();
+
+function broadcastUserList() {
+  io.emit('user list', Array.from(onlineUsers.values()));
+}
+
 io.on('connection', (socket) => {
   console.log('A user connected');
 
-  socket.on('set username', (username) => {
+  socket.on('set username', async (username) => {
     socket.username = username;
+    onlineUsers.set(socket.id, username);
     console.log(`User joined: ${username}`);
+    // Send last 50 messages to the joining user
+    try {
+      const history = await Message.find().sort({ timestamp: 1 }).limit(50).lean();
+      socket.emit('message history', history);
+    } catch (err) {
+      console.error('Failed to load history:', err);
+    }
+    // Notify everyone of the new user list and join message
+    broadcastUserList();
+    io.emit('system message', `${username} joined the chat`);
   });
 
   socket.on('disconnect', () => {
-    console.log(`User disconnected: ${socket.username || 'unknown'}`);
+    const username = socket.username || 'unknown';
+    console.log(`User disconnected: ${username}`);
+    onlineUsers.delete(socket.id);
+    broadcastUserList();
+    if (socket.username) {
+      socket.broadcast.emit('stop typing', socket.username);
+      io.emit('system message', `${username} left the chat`);
+    }
+  });
+
+  // Typing indicators
+  socket.on('typing', () => {
+    if (socket.username) socket.broadcast.emit('typing', socket.username);
+  });
+
+  socket.on('stop typing', () => {
+    if (socket.username) socket.broadcast.emit('stop typing', socket.username);
   });
 
   // Listen for chat messages
-  socket.on('chat message', ({ username, text }) => {
+  socket.on('chat message', async ({ username, text }) => {
     console.log(`[${username}]: ${text}`);
-    // Broadcast the message to all connected clients
-    io.emit('chat message', { username, text });
+    const timestamp = Date.now();
+    // Persist to MongoDB
+    try {
+      await Message.create({ username, text, timestamp });
+    } catch (err) {
+      console.error('Failed to save message:', err);
+    }
+    // Broadcast with server-side timestamp
+    io.emit('chat message', { username, text, timestamp });
   });
 });
 
